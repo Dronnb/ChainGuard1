@@ -1,24 +1,69 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Activity, AlertTriangle, Bell, FolderSearch, RefreshCw, Wallet } from "lucide-react";
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Addr, Btn, Card, RiskBadge, Shell, Stat, Td, Th, TxLink } from "@/components/cg";
+import { recentHighRisk, riskDistribution } from "@/lib/chain-data";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "Overview — ChainGuard" },
+      { name: "description", content: "AI-powered Ethereum risk investigation dashboard." },
+      { property: "og:title", content: "ChainGuard — Ethereum Risk Investigation" },
+      { property: "og:description", content: "Identify high-risk wallets and transactions with AI/ML." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Overview,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function Overview() {
+  const nav = useNavigate();
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
+    <Shell
+      title="Overview"
+      subtitle="Ethereum risk posture across monitored activity"
+      actions={<Btn onClick={() => nav({ to: "/live", search: { auto: true } })}><RefreshCw className="size-4" />Fetch Live Data</Btn>}
     >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <Stat label="Transactions" value="27,602" icon={Activity} />
+        <Stat label="Wallets" value="9,418" icon={Wallet} />
+        <Stat label="High-Risk Addresses" value="812" icon={AlertTriangle} tone="text-risk-high" />
+        <Stat label="Investigations" value="34" icon={FolderSearch} tone="text-primary" />
+        <Stat label="Alerts" value="117" icon={Bell} tone="text-risk-medium" />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card title="Risk Distribution" className="lg:col-span-1">
+          <div className="h-64">
+            <ResponsiveContainer>
+              <BarChart data={riskDistribution}>
+                <XAxis dataKey="level" stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+                <YAxis stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} />
+                <Tooltip cursor={{ fill: "var(--accent)" }} contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8 }} />
+                <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                  {riskDistribution.map((d) => <Cell key={d.level} fill={d.fill} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+        <Card title="Recent High-Risk Transactions" icon={AlertTriangle} className="lg:col-span-2">
+          <div className="-m-5 overflow-x-auto">
+            <table className="w-full">
+              <thead><tr><Th>Hash</Th><Th>From</Th><Th>To</Th><Th className="text-right">Value (ETH)</Th><Th>Risk</Th></tr></thead>
+              <tbody>
+                {recentHighRisk.map((t) => (
+                  <tr key={t.hash} className="hover:bg-accent/40">
+                    <Td><TxLink h={t.hash} /></Td><Td><Addr a={t.from} /></Td><Td><Addr a={t.to} /></Td>
+                    <Td className="text-right font-mono tabular-nums">{t.value}</Td><Td><RiskBadge score={t.risk} /></Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+    </Shell>
   );
 }

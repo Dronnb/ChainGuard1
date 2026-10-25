@@ -10,33 +10,128 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AnalysisRouteImport } from './routes/analysis'
+import { Route as LiveRouteImport } from './routes/live'
+import { Route as ResultsRouteImport } from './routes/results'
+import { Route as CaseAddressRouteImport } from './routes/case.$address'
+import { Route as GraphAddressRouteImport } from './routes/graph.$address'
+import { Route as TxHashRouteImport } from './routes/tx.$hash'
+import { Route as WalletAddressRouteImport } from './routes/wallet.$address'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AnalysisRoute = AnalysisRouteImport.update({
+  id: '/analysis',
+  path: '/analysis',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LiveRoute = LiveRouteImport.update({
+  id: '/live',
+  path: '/live',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResultsRoute = ResultsRouteImport.update({
+  id: '/results',
+  path: '/results',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CaseAddressRoute = CaseAddressRouteImport.update({
+  id: '/case/$address',
+  path: '/case/$address',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GraphAddressRoute = GraphAddressRouteImport.update({
+  id: '/graph/$address',
+  path: '/graph/$address',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TxHashRoute = TxHashRouteImport.update({
+  id: '/tx/$hash',
+  path: '/tx/$hash',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WalletAddressRoute = WalletAddressRouteImport.update({
+  id: '/wallet/$address',
+  path: '/wallet/$address',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/analysis': typeof AnalysisRoute
+  '/live': typeof LiveRoute
+  '/results': typeof ResultsRoute
+  '/case/$address': typeof CaseAddressRoute
+  '/graph/$address': typeof GraphAddressRoute
+  '/tx/$hash': typeof TxHashRoute
+  '/wallet/$address': typeof WalletAddressRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/analysis': typeof AnalysisRoute
+  '/live': typeof LiveRoute
+  '/results': typeof ResultsRoute
+  '/case/$address': typeof CaseAddressRoute
+  '/graph/$address': typeof GraphAddressRoute
+  '/tx/$hash': typeof TxHashRoute
+  '/wallet/$address': typeof WalletAddressRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/analysis': typeof AnalysisRoute
+  '/live': typeof LiveRoute
+  '/results': typeof ResultsRoute
+  '/case/$address': typeof CaseAddressRoute
+  '/graph/$address': typeof GraphAddressRoute
+  '/tx/$hash': typeof TxHashRoute
+  '/wallet/$address': typeof WalletAddressRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/analysis'
+    | '/live'
+    | '/results'
+    | '/case/$address'
+    | '/graph/$address'
+    | '/tx/$hash'
+    | '/wallet/$address'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/analysis'
+    | '/live'
+    | '/results'
+    | '/case/$address'
+    | '/graph/$address'
+    | '/tx/$hash'
+    | '/wallet/$address'
+  id:
+    | '__root__'
+    | '/'
+    | '/analysis'
+    | '/live'
+    | '/results'
+    | '/case/$address'
+    | '/graph/$address'
+    | '/tx/$hash'
+    | '/wallet/$address'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AnalysisRoute: typeof AnalysisRoute
+  LiveRoute: typeof LiveRoute
+  ResultsRoute: typeof ResultsRoute
+  CaseAddressRoute: typeof CaseAddressRoute
+  GraphAddressRoute: typeof GraphAddressRoute
+  TxHashRoute: typeof TxHashRoute
+  WalletAddressRoute: typeof WalletAddressRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +143,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/analysis': {
+      id: '/analysis'
+      path: '/analysis'
+      fullPath: '/analysis'
+      preLoaderRoute: typeof AnalysisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/live': {
+      id: '/live'
+      path: '/live'
+      fullPath: '/live'
+      preLoaderRoute: typeof LiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/results': {
+      id: '/results'
+      path: '/results'
+      fullPath: '/results'
+      preLoaderRoute: typeof ResultsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/case/$address': {
+      id: '/case/$address'
+      path: '/case/$address'
+      fullPath: '/case/$address'
+      preLoaderRoute: typeof CaseAddressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/graph/$address': {
+      id: '/graph/$address'
+      path: '/graph/$address'
+      fullPath: '/graph/$address'
+      preLoaderRoute: typeof GraphAddressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tx/$hash': {
+      id: '/tx/$hash'
+      path: '/tx/$hash'
+      fullPath: '/tx/$hash'
+      preLoaderRoute: typeof TxHashRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wallet/$address': {
+      id: '/wallet/$address'
+      path: '/wallet/$address'
+      fullPath: '/wallet/$address'
+      preLoaderRoute: typeof WalletAddressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AnalysisRoute: AnalysisRoute,
+  LiveRoute: LiveRoute,
+  ResultsRoute: ResultsRoute,
+  CaseAddressRoute: CaseAddressRoute,
+  GraphAddressRoute: GraphAddressRoute,
+  TxHashRoute: TxHashRoute,
+  WalletAddressRoute: WalletAddressRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
