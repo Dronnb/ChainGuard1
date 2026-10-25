@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const TARGET = 500;
 
 export const Route = createFileRoute("/live")({
-  validateSearch: (s: Record<string, unknown>) => ({ auto: s.auto === true || s.auto === "true" }),
+  validateSearch: (s: Record<string, unknown>) => ({ auto: s["auto"] === true || s["auto"] === "true" }),
   head: () => ({
     meta: [
       { title: "Live Monitoring — ChainGuard" },

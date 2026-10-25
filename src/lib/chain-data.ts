@@ -61,7 +61,7 @@ const r = rng(42);
 export const wallets: Wallet[] = Array.from({ length: 24 }, (_, i) => {
   const score = Math.round(i < 8 ? 76 + r() * 22 : i < 13 ? 52 + r() * 22 : 8 + r() * 40);
   const nReasons = score >= 55 ? 3 : 1;
-  const reasons = Array.from({ length: nReasons }, () => REASONS[Math.floor(r() * REASONS.length)]);
+  const reasons = Array.from({ length: nReasons }, () => REASONS[Math.floor(r() * REASONS.length)]!);
   const jitter = () => Math.max(1, Math.min(99, Math.round(score + (r() - 0.5) * 24)));
   return {
     address: "0x" + hex(r, 40),
@@ -81,14 +81,14 @@ export const wallets: Wallet[] = Array.from({ length: 24 }, (_, i) => {
 }).sort((a, b) => b.score - a.score);
 
 export const getWallet = (address: string) =>
-  wallets.find((w) => w.address === address) ?? wallets[0];
+  wallets.find((w) => w.address === address) ?? wallets[0]!;
 
 export function makeTx(seed: number, involving?: Wallet): Tx {
   const t = rng(seed * 7919 + 13);
-  const pick = () => wallets[Math.floor(t() * wallets.length)];
+  const pick = () => wallets[Math.floor(t() * wallets.length)]!;
   const a = involving ?? pick();
   let b = pick();
-  if (b.address === a.address) b = wallets[(wallets.indexOf(a) + 1) % wallets.length];
+  if (b.address === a.address) b = wallets[(wallets.indexOf(a) + 1) % wallets.length]!;
   const out = t() > 0.5;
   const from = out ? a : b;
   const to = out ? b : a;
@@ -128,7 +128,7 @@ export const recentHighRisk: Tx[] = Array.from({ length: 40 }, (_, i) => makeTx(
   .slice(0, 8);
 recentHighRisk.forEach((t) => txCache.set(t.hash, t));
 export const rememberTx = (t: Tx) => txCache.set(t.hash, t);
-export const getTx = (hash: string) => txCache.get(hash) ?? recentHighRisk[0];
+export const getTx = (hash: string) => txCache.get(hash) ?? recentHighRisk[0]!;
 
 export const riskDistribution = (["Low", "Medium", "Elevated", "High"] as RiskLevel[]).map((lvl, i) => ({
   level: lvl,

@@ -15,7 +15,7 @@ const nav = [
 
 export function Shell({ title, subtitle, actions, children }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const top = wallets[0].address;
+  const top = wallets[0]!.address;
   const extra = [
     { to: "/wallet/$address", label: "Wallet Investigation", icon: WalletIcon, prefix: "/wallet" },
     { to: "/graph/$address", label: "Network Graph", icon: Network, prefix: "/graph" },
