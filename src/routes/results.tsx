@@ -1,0 +1,49 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { Eye, ShieldAlert } from "lucide-react";
+import { Addr, Card, RiskBadge, Shell, Td, Th } from "@/components/cg";
+import { wallets, type Wallet } from "@/lib/chain-data";
+
+export const Route = createFileRoute("/results")({
+  head: () => ({
+    meta: [
+      { title: "Risk Results — ChainGuard" },
+      { name: "description", content: "Wallets ranked by AI risk score with investigation recommendations." },
+      { property: "og:title", content: "Risk Results — ChainGuard" },
+      { property: "og:description", content: "Wallets ranked by AI risk score with investigation recommendations." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Results,
+});
+
+function Section({ title, icon, rows, tone }: { title: string; icon: typeof Eye; rows: Wallet[]; tone: string }) {
+  return (
+    <Card title={title} icon={icon} action={<span className={`text-xs font-semibold ${tone}`}>{rows.length} wallets</span>}>
+      <div className="-m-5 overflow-x-auto">
+        <table className="w-full">
+          <thead><tr><Th>Wallet</Th><Th>Risk Score</Th><Th>Risk Level</Th><Th>Reason</Th></tr></thead>
+          <tbody>
+            {rows.map((w) => (
+              <tr key={w.address} className="hover:bg-accent/40">
+                <Td><Addr a={w.address} n={10} /></Td>
+                <Td className="font-mono font-semibold tabular-nums">{w.score}</Td>
+                <Td><RiskBadge level={w.level} /></Td>
+                <Td className="text-muted-foreground">{w.reasons[0]}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function Results() {
+  return (
+    <Shell title="Risk Results" subtitle="Click any wallet to open an investigation. Scores indicate risk, not proof of wrongdoing.">
+      <Section title="HIGH RISK · INVESTIGATE" icon={ShieldAlert} tone="text-risk-high" rows={wallets.filter((w) => w.score >= 55)} />
+      <Section title="LOWER RISK · MONITOR" icon={Eye} tone="text-risk-low" rows={wallets.filter((w) => w.score < 55)} />
+    </Shell>
+  );
+}
