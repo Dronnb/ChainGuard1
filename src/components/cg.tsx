@@ -25,7 +25,7 @@ const nav = [
 
 export function Shell({ title, subtitle, actions, children }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const top = wallets[0]!.address;
+  const top = wallets[0]?.address;
   const extra = [
     { to: "/wallet/$address", label: "Wallet Investigation", icon: WalletIcon, prefix: "/wallet" },
     { to: "/graph/$address", label: "Network Graph", icon: Network, prefix: "/graph" },
@@ -46,9 +46,11 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
             <Link key={n.to} to={n.to} className={item(path === n.to)}><n.icon className="size-4" />{n.label}</Link>
           ))}
           <div className="px-3 pb-1 pt-5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/70">Investigate</div>
-          {extra.map((n) => (
+          {top ? extra.map((n) => (
             <Link key={n.to} to={n.to} params={{ address: top }} className={item(path.startsWith(n.prefix))}><n.icon className="size-4" />{n.label}</Link>
-          ))}
+          )) : (
+            <div className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">No wallets loaded yet. Connect a data source to start investigating.</div>
+          )}
         </nav>
         <div className="mt-auto rounded-md border bg-card p-3 text-xs text-muted-foreground">
           <div className="flex items-center gap-2 text-foreground"><span className="size-2 rounded-full bg-risk-low pulse-dot" />Ethereum Mainnet</div>
