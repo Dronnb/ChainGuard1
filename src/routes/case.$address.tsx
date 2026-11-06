@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Download, FileText } from "lucide-react";
-import { Addr, Btn, Card, RiskBadge, Shell } from "@/components/cg";
+import { Download, FileText, FolderSearch } from "lucide-react";
+import { Addr, Btn, Card, Empty, RiskBadge, Shell } from "@/components/cg";
 import { caseIdFor, getWallet } from "@/lib/chain-data";
 
 export const Route = createFileRoute("/case/$address")({
@@ -22,16 +22,26 @@ const STATUSES = ["Open", "In Review", "Escalated", "Closed"];
 
 function CasePage() {
   const w = getWallet(Route.useParams().address);
-  const id = caseIdFor(w.address);
   const [status, setStatus] = useState("Open");
   const [notes, setNotes] = useState("");
   const [report, setReport] = useState<string | null>(null);
-  const timeline = [
-    ["Wallet flagged by Risk Scoring", "12:04 UTC"],
-    ["Anomalous Activity detected by ML model", "12:05 UTC"],
-    ["Case created", "12:11 UTC"],
-    ...(status !== "Open" ? [[`Status changed to ${status}`, "now"]] : []),
-  ];
+
+  if (!w) {
+    return (
+      <Shell title="Investigation Case">
+        <Card>
+          <Empty
+            icon={FolderSearch}
+            title="No case data available"
+            hint="Open a case from a wallet investigation once wallets have been loaded from a data source."
+          />
+        </Card>
+      </Shell>
+    );
+  }
+
+  const id = caseIdFor(w.address);
+  const timeline: [string, string][] = [];
 
   const generate = () => {
     setReport(
@@ -44,7 +54,7 @@ function CasePage() {
         `Status: ${status}`,
         ``,
         `Reasons for flagging:`,
-        ...w.reasons.map((r) => `  - ${r}`),
+        ...(w.reasons.length ? w.reasons.map((r) => `  - ${r}`) : ["  (none recorded)"]),
         ``,
         `AI signals: Behavioral ${w.behavioral} · Anomaly ${w.anomaly} · Graph ${w.graph}`,
         `Activity: ${w.txCount} tx · ${w.sent} ETH sent · ${w.received} ETH received · ${w.counterparties} counterparties`,
@@ -81,14 +91,18 @@ function CasePage() {
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={8} placeholder="Add findings, context and next steps…" className="w-full resize-none rounded-md border bg-input/30 p-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
         </Card>
         <Card title="Timeline">
-          <ol className="relative space-y-5 border-l pl-5">
-            {timeline.map(([e, t]) => (
-              <li key={e} className="relative">
-                <span className="absolute -left-[26px] top-1.5 size-2.5 rounded-full bg-primary" />
-                <div className="text-sm">{e}</div><div className="font-mono text-xs text-muted-foreground">{t}</div>
-              </li>
-            ))}
-          </ol>
+          {timeline.length === 0 ? (
+            <Empty icon={FileText} title="No timeline events yet" hint="Case events will be recorded here as the investigation progresses." />
+          ) : (
+            <ol className="relative space-y-5 border-l pl-5">
+              {timeline.map(([e, t]) => (
+                <li key={e} className="relative">
+                  <span className="absolute -left-[26px] top-1.5 size-2.5 rounded-full bg-primary" />
+                  <div className="text-sm">{e}</div><div className="font-mono text-xs text-muted-foreground">{t}</div>
+                </li>
+              ))}
+            </ol>
+          )}
         </Card>
       </div>
       {report && (

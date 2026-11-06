@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowLeft } from "lucide-react";
-import { Addr, Card, RiskBadge, Shell } from "@/components/cg";
+import { AlertTriangle, ArrowLeft, ReceiptText } from "lucide-react";
+import { Addr, Card, Empty, RiskBadge, Shell } from "@/components/cg";
 import { getTx } from "@/lib/chain-data";
 
 export const Route = createFileRoute("/tx/$hash")({
@@ -19,6 +19,21 @@ export const Route = createFileRoute("/tx/$hash")({
 
 function TxPage() {
   const t = getTx(Route.useParams().hash);
+
+  if (!t) {
+    return (
+      <Shell title="Transaction Detail">
+        <Card>
+          <Empty
+            icon={ReceiptText}
+            title="No data available for this transaction"
+            hint="This transaction isn't in the dataset yet. Connect a data source to load transaction details."
+          />
+        </Card>
+      </Shell>
+    );
+  }
+
   const rows: [string, React.ReactNode][] = [
     ["Hash", <span className="break-all font-mono text-xs">{t.hash}</span>],
     ["Sender", <Addr a={t.from} n={14} />],

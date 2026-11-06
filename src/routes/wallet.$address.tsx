@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, FolderPlus, Network } from "lucide-react";
-import { Addr, Card, RiskBadge, Shell, Td, Th, TxLink, riskBg, riskText } from "@/components/cg";
+import { AlertTriangle, FolderPlus, Network, Wallet as WalletIcon } from "lucide-react";
+import { Card, Empty, RiskBadge, Shell, Td, Th, TxLink, riskBg, riskText } from "@/components/cg";
 import { getWallet, levelFor, walletTxs } from "@/lib/chain-data";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +23,21 @@ const linkBtn = "inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs fon
 function WalletPage() {
   const { address } = Route.useParams();
   const w = getWallet(address);
+
+  if (!w) {
+    return (
+      <Shell title="Wallet Investigation" subtitle={address}>
+        <Card>
+          <Empty
+            icon={WalletIcon}
+            title="No data available for this wallet"
+            hint="This wallet isn't in the dataset yet. Connect a data source and run an analysis to load its profile."
+          />
+        </Card>
+      </Shell>
+    );
+  }
+
   const txs = walletTxs(w);
   const rec = w.score >= 55 ? "Investigation Recommended" : "Monitor";
   const signals = [["Behavioral", w.behavioral], ["Anomaly", w.anomaly], ["Graph", w.graph], ["Final Risk", w.score]] as const;
@@ -53,10 +68,14 @@ function WalletPage() {
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Reasons for Flagging" icon={AlertTriangle}>
-          <ul className="space-y-2 text-sm">
-            {w.reasons.map((r) => <li key={r} className="flex gap-2"><span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", riskBg[w.level])} />{r}</li>)}
-            {w.score >= 55 && <li className="flex gap-2"><span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-risk-medium" />Potentially Suspicious activity pattern relative to peer wallets</li>}
-          </ul>
+          {w.reasons.length === 0 && w.score < 55 ? (
+            <Empty icon={AlertTriangle} title="No flagging reasons" hint="This wallet has no recorded risk signals yet." />
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {w.reasons.map((r) => <li key={r} className="flex gap-2"><span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", riskBg[w.level])} />{r}</li>)}
+              {w.score >= 55 && <li className="flex gap-2"><span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-risk-medium" />Potentially Suspicious activity pattern relative to peer wallets</li>}
+            </ul>
+          )}
         </Card>
         <Card title="AI Signals">
           <div className="space-y-4">
@@ -73,26 +92,30 @@ function WalletPage() {
         </Card>
       </div>
       <Card title="Transaction History">
-        <div className="-m-5 overflow-x-auto">
-          <table className="w-full">
-            <thead><tr><Th>Hash</Th><Th>Direction</Th><Th>Counterparty</Th><Th className="text-right">Value</Th><Th>Status</Th><Th>Risk</Th></tr></thead>
-            <tbody>
-              {txs.map((t) => {
-                const out = t.from === w.address;
-                return (
-                  <tr key={t.hash} className="hover:bg-accent/40">
-                    <Td><TxLink h={t.hash} /></Td>
-                    <Td className={out ? "text-risk-elevated" : "text-risk-low"}>{out ? "OUT" : "IN"}</Td>
-                    <Td><Addr a={out ? t.to : t.from} /></Td>
-                    <Td className="text-right font-mono tabular-nums">{t.value}</Td>
-                    <Td className={t.status === "Failed" ? "text-risk-high" : "text-muted-foreground"}>{t.status}</Td>
-                    <Td><RiskBadge score={t.risk} /></Td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        {txs.length === 0 ? (
+          <Empty title="No entries found" hint="Transactions involving this wallet will appear here once data is loaded." />
+        ) : (
+          <div className="-m-5 overflow-x-auto">
+            <table className="w-full">
+              <thead><tr><Th>Hash</Th><Th>Direction</Th><Th>Counterparty</Th><Th className="text-right">Value</Th><Th>Status</Th><Th>Risk</Th></tr></thead>
+              <tbody>
+                {txs.map((t) => {
+                  const out = t.from === w.address;
+                  return (
+                    <tr key={t.hash} className="hover:bg-accent/40">
+                      <Td><TxLink h={t.hash} /></Td>
+                      <Td className={out ? "text-risk-elevated" : "text-risk-low"}>{out ? "OUT" : "IN"}</Td>
+                      <Td><TxLink h={out ? t.to : t.from} /></Td>
+                      <Td className="text-right font-mono tabular-nums">{t.value}</Td>
+                      <Td className={t.status === "Failed" ? "text-risk-high" : "text-muted-foreground"}>{t.status}</Td>
+                      <Td><RiskBadge score={t.risk} /></Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </Shell>
   );
