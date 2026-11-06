@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Eye, ShieldAlert } from "lucide-react";
-import { Addr, Card, RiskBadge, Shell, Td, Th } from "@/components/cg";
+import { Addr, Card, Empty, RiskBadge, Shell, Td, Th } from "@/components/cg";
 import { wallets, type Wallet } from "@/lib/chain-data";
 
 export const Route = createFileRoute("/results")({
@@ -20,21 +20,25 @@ export const Route = createFileRoute("/results")({
 function Section({ title, icon, rows, tone }: { title: string; icon: typeof Eye; rows: Wallet[]; tone: string }) {
   return (
     <Card title={title} icon={icon} action={<span className={`text-xs font-semibold ${tone}`}>{rows.length} wallets</span>}>
-      <div className="-m-5 overflow-x-auto">
-        <table className="w-full">
-          <thead><tr><Th>Wallet</Th><Th>Risk Score</Th><Th>Risk Level</Th><Th>Reason</Th></tr></thead>
-          <tbody>
-            {rows.map((w) => (
-              <tr key={w.address} className="hover:bg-accent/40">
-                <Td><Addr a={w.address} n={10} /></Td>
-                <Td className="font-mono font-semibold tabular-nums">{w.score}</Td>
-                <Td><RiskBadge level={w.level} /></Td>
-                <Td className="text-muted-foreground">{w.reasons[0]}</Td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {rows.length === 0 ? (
+        <Empty icon={icon} title="No entries found" hint="Wallets will appear here once a data source is connected and the analysis pipeline has run." />
+      ) : (
+        <div className="-m-5 overflow-x-auto">
+          <table className="w-full">
+            <thead><tr><Th>Wallet</Th><Th>Risk Score</Th><Th>Risk Level</Th><Th>Reason</Th></tr></thead>
+            <tbody>
+              {rows.map((w) => (
+                <tr key={w.address} className="hover:bg-accent/40">
+                  <Td><Addr a={w.address} n={10} /></Td>
+                  <Td className="font-mono font-semibold tabular-nums">{w.score}</Td>
+                  <Td><RiskBadge level={w.level} /></Td>
+                  <Td className="text-muted-foreground">{w.reasons[0]}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Card>
   );
 }

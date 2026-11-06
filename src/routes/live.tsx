@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { BrainCircuit, Pause, Play, Square } from "lucide-react";
-import { Addr, Btn, Card, RiskBadge, Shell, Td, Th, TxLink } from "@/components/cg";
-import { makeTx, rememberTx, type Tx } from "@/lib/chain-data";
+import { useState } from "react";
+import { BrainCircuit, Pause, Play, Radio, Square } from "lucide-react";
+import { Addr, Btn, Card, Empty, RiskBadge, Shell, Td, Th, TxLink } from "@/components/cg";
+import type { Tx } from "@/lib/chain-data";
 import { cn } from "@/lib/utils";
 
 const TARGET = 500;
@@ -25,26 +25,10 @@ export const Route = createFileRoute("/live")({
 type State = "idle" | "running" | "paused" | "stopped";
 
 function Live() {
-  const { auto } = Route.useSearch();
   const nav = useNavigate();
-  const [state, setState] = useState<State>(auto ? "running" : "idle");
-  const [txs, setTxs] = useState<Tx[]>([]);
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    if (state !== "running") return;
-    const id = setInterval(() => {
-      setCount((c) => {
-        const n = Math.min(TARGET, c + 7);
-        const batch = Array.from({ length: 2 }, (_, i) => makeTx(1000 + c + i));
-        batch.forEach(rememberTx);
-        setTxs((p) => [...batch, ...p].slice(0, 14));
-        if (n >= TARGET) setState("paused");
-        return n;
-      });
-    }, 450);
-    return () => clearInterval(id);
-  }, [state]);
+  const [state] = useState<State>("idle");
+  const [txs] = useState<Tx[]>([]);
+  const [count] = useState(0);
 
   const pct = Math.round((count / TARGET) * 100);
   return (
@@ -53,9 +37,9 @@ function Live() {
       subtitle="Streaming transactions from Ethereum mainnet"
       actions={
         <>
-          <Btn variant="ghost" onClick={() => { if (state === "stopped") { setCount(0); setTxs([]); } setState("running"); }} disabled={state === "running"}><Play className="size-4" />Start</Btn>
-          <Btn variant="warn" onClick={() => setState("paused")} disabled={state !== "running"}><Pause className="size-4" />Pause</Btn>
-          <Btn variant="danger" onClick={() => setState("stopped")} disabled={state === "idle" || state === "stopped"}><Square className="size-4" />Stop</Btn>
+          <Btn variant="ghost" disabled title="Connect a data source to start streaming"><Play className="size-4" />Start</Btn>
+          <Btn variant="warn" disabled><Pause className="size-4" />Pause</Btn>
+          <Btn variant="danger" disabled><Square className="size-4" />Stop</Btn>
           <Btn onClick={() => nav({ to: "/analysis" })} disabled={count === 0 || state === "running"}><BrainCircuit className="size-4" />Analyze</Btn>
         </>
       }
@@ -82,23 +66,26 @@ function Live() {
         </div>
       </div>
       <Card title="Live Transactions">
-        <div className="-m-5 overflow-x-auto">
-          <table className="w-full">
-            <thead><tr><Th>Hash</Th><Th>From</Th><Th>To</Th><Th className="text-right">Value</Th><Th className="text-right">Gas</Th><Th>Status</Th><Th>Risk</Th></tr></thead>
-            <tbody>
-              {txs.length === 0 && <tr><Td className="py-10 text-center text-muted-foreground" >Press START to begin streaming transactions.</Td></tr>}
-              {txs.map((t) => (
-                <tr key={t.hash} className="animate-in fade-in hover:bg-accent/40">
-                  <Td><TxLink h={t.hash} /></Td><Td><Addr a={t.from} /></Td><Td><Addr a={t.to} /></Td>
-                  <Td className="text-right font-mono tabular-nums">{t.value}</Td>
-                  <Td className="text-right font-mono tabular-nums text-muted-foreground">{t.gas.toLocaleString()}</Td>
-                  <Td className={t.status === "Failed" ? "text-risk-high" : "text-risk-low"}>{t.status}</Td>
-                  <Td><RiskBadge score={t.risk} /></Td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {txs.length === 0 ? (
+          <Empty icon={Radio} title="No transactions captured" hint="Connect a live Ethereum data source, then press Start to begin streaming transactions." />
+        ) : (
+          <div className="-m-5 overflow-x-auto">
+            <table className="w-full">
+              <thead><tr><Th>Hash</Th><Th>From</Th><Th>To</Th><Th className="text-right">Value</Th><Th className="text-right">Gas</Th><Th>Status</Th><Th>Risk</Th></tr></thead>
+              <tbody>
+                {txs.map((t) => (
+                  <tr key={t.hash} className="animate-in fade-in hover:bg-accent/40">
+                    <Td><TxLink h={t.hash} /></Td><Td><Addr a={t.from} /></Td><Td><Addr a={t.to} /></Td>
+                    <Td className="text-right font-mono tabular-nums">{t.value}</Td>
+                    <Td className="text-right font-mono tabular-nums text-muted-foreground">{t.gas.toLocaleString()}</Td>
+                    <Td className={t.status === "Failed" ? "text-risk-high" : "text-risk-low"}>{t.status}</Td>
+                    <Td><RiskBadge score={t.risk} /></Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </Shell>
   );
