@@ -1,10 +1,20 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import {
-  LayoutDashboard, Radio, BrainCircuit, ShieldAlert, Wallet as WalletIcon, Network, FolderSearch, Shield,
+  Inbox, LayoutDashboard, Radio, BrainCircuit, ShieldAlert, Wallet as WalletIcon, Network, FolderSearch, Shield,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { levelFor, short, wallets, type RiskLevel } from "@/lib/chain-data";
+
+export function Empty({ icon: Icon = Inbox, title = "No data available", hint, className }: { icon?: React.ComponentType<{ className?: string }>; title?: string; hint?: string; className?: string }) {
+  return (
+    <div className={cn("flex flex-col items-center justify-center gap-2 py-12 text-center", className)}>
+      <div className="grid size-12 place-items-center rounded-full border bg-muted/50 text-muted-foreground"><Icon className="size-5" /></div>
+      <div className="text-sm font-medium">{title}</div>
+      {hint && <p className="max-w-sm text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
 
 const nav = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
