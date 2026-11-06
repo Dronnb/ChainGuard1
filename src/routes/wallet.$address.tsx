@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, FolderPlus, Network, Wallet as WalletIcon } from "lucide-react";
-import { Card, Empty, RiskBadge, Shell, Td, Th, TxLink, riskBg, riskText } from "@/components/cg";
+import { Addr, Card, Empty, RiskBadge, Shell, Td, Th, TxLink, riskBg, riskText } from "@/components/cg";
 import { getWallet, levelFor, walletTxs } from "@/lib/chain-data";
 import { cn } from "@/lib/utils";
 
@@ -105,7 +105,7 @@ function WalletPage() {
                     <tr key={t.hash} className="hover:bg-accent/40">
                       <Td><TxLink h={t.hash} /></Td>
                       <Td className={out ? "text-risk-elevated" : "text-risk-low"}>{out ? "OUT" : "IN"}</Td>
-                      <Td><TxLink h={out ? t.to : t.from} /></Td>
+                      <Td><Addr a={out ? t.to : t.from} /></Td>
                       <Td className="text-right font-mono tabular-nums">{t.value}</Td>
                       <Td className={t.status === "Failed" ? "text-risk-high" : "text-muted-foreground"}>{t.status}</Td>
                       <Td><RiskBadge score={t.risk} /></Td>
