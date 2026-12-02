@@ -220,8 +220,10 @@ wallets = set(tx["from_address"].dropna()) | set(
 
 def mean_interval_minutes(frame):
     times = frame["timestamp_unix"].dropna().sort_values()
-    if len(times) < 2:
-        return np.nan
+
+    if len(times) <= 1:
+        return 0.0
+
     return times.diff().dropna().mean() / 60.0
 
 def wallet_features(wallet):
@@ -240,13 +242,13 @@ def wallet_features(wallet):
     )
 
     def min_or_nan(series):
-        return series.min() if len(series) else np.nan
+        return series.min() if len(series) else 0.0
 
     def max_or_nan(series):
-        return series.max() if len(series) else np.nan
+        return series.max() if len(series) else 0.0
 
     def mean_or_nan(series):
-        return series.mean() if len(series) else np.nan
+        return series.mean() if len(series) else 0.0
 
     return {
         "Avg min between sent tnx":

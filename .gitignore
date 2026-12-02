@@ -22,6 +22,15 @@ venv/
 *.pkl
 *.pt
 *.pth
+*.joblib
+
+# Large datasets
+data/*.csv
+
+# Model files
+models/*.pt
+models/*.pth
+models/*.pkl
 
 # ==============================
 # Environment variables / Secrets
