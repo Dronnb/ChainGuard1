@@ -1,7 +1,7 @@
 {
-    "first_block": 26440263,
-    "latest_block": 26540262,
-    "last_completed_block": 26442462,
-    "committed_bytes": 658465283,
-    "total_records": 1921700
+    "first_block": 26551055,
+    "latest_block": 26551354,
+    "last_completed_block": 26551354,
+    "committed_bytes": 80232764,
+    "total_records": 237754
 }

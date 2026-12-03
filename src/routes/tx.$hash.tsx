@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowLeft, ReceiptText } from "lucide-react";
-import { Addr, Card, Empty, RiskBadge, Shell } from "@/components/cg";
-import { getTx } from "@/lib/chain-data";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, ArrowLeft, Loader2, ReceiptText } from "lucide-react";
+import { Addr, Btn, Card, Empty, RiskBadge, Shell } from "@/components/cg";
+import { fetchTx } from "@/lib/api";
 
 export const Route = createFileRoute("/tx/$hash")({
   head: () => ({
@@ -18,16 +19,31 @@ export const Route = createFileRoute("/tx/$hash")({
 });
 
 function TxPage() {
-  const t = getTx(Route.useParams().hash);
+  const { hash } = Route.useParams();
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["tx", hash],
+    queryFn: () => fetchTx(hash),
+  });
+  const t = data?.transaction;
 
-  if (!t) {
+  if (isLoading) {
     return (
-      <Shell title="Transaction Detail">
+      <Shell title="Transaction Detail" subtitle={hash}>
+        <Card>
+          <Empty icon={Loader2} title="Loading transaction…" hint="Querying backend and Ethereum Mainnet." />
+        </Card>
+      </Shell>
+    );
+  }
+
+  if (isError || !t) {
+    return (
+      <Shell title="Transaction Detail" subtitle={hash} actions={<Btn variant="ghost" onClick={() => refetch()}>Retry</Btn>}>
         <Card>
           <Empty
             icon={ReceiptText}
-            title="No data available for this transaction"
-            hint="This transaction isn't in the dataset yet. Connect a data source to load transaction details."
+            title="Transaction unavailable"
+            hint={isError && error instanceof Error ? error.message : "This transaction could not be found."}
           />
         </Card>
       </Shell>

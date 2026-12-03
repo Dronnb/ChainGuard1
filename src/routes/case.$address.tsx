@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Download, FileText, FolderSearch } from "lucide-react";
+import { Download, FileText, FolderSearch, Loader2 } from "lucide-react";
 import { Addr, Btn, Card, Empty, RiskBadge, Shell } from "@/components/cg";
-import { caseIdFor, getWallet } from "@/lib/chain-data";
+import { caseIdFor } from "@/lib/chain-data";
+import { fetchWallet } from "@/lib/api";
 
 export const Route = createFileRoute("/case/$address")({
   head: () => ({
@@ -21,19 +23,34 @@ export const Route = createFileRoute("/case/$address")({
 const STATUSES = ["Open", "In Review", "Escalated", "Closed"];
 
 function CasePage() {
-  const w = getWallet(Route.useParams().address);
+  const { address } = Route.useParams();
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["wallet", address],
+    queryFn: () => fetchWallet(address),
+  });
+  const w = data?.wallet;
   const [status, setStatus] = useState("Open");
   const [notes, setNotes] = useState("");
   const [report, setReport] = useState<string | null>(null);
 
-  if (!w) {
+  if (isLoading) {
     return (
-      <Shell title="Investigation Case">
+      <Shell title="Investigation Case" subtitle={address}>
+        <Card>
+          <Empty icon={Loader2} title="Loading case data…" hint="Fetching wallet risk profile from backend." />
+        </Card>
+      </Shell>
+    );
+  }
+
+  if (isError || !w) {
+    return (
+      <Shell title="Investigation Case" subtitle={address} actions={<Btn variant="ghost" onClick={() => refetch()}>Retry</Btn>}>
         <Card>
           <Empty
             icon={FolderSearch}
-            title="No case data available"
-            hint="Open a case from a wallet investigation once wallets have been loaded from a data source."
+            title="Case data unavailable"
+            hint={isError && error instanceof Error ? error.message : "Could not load wallet for this case."}
           />
         </Card>
       </Shell>

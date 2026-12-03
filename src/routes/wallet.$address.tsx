@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, FolderPlus, Network, Wallet as WalletIcon } from "lucide-react";
-import { Addr, Card, Empty, RiskBadge, Shell, Td, Th, TxLink, riskBg, riskText } from "@/components/cg";
-import { getWallet, levelFor, walletTxs } from "@/lib/chain-data";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, FolderPlus, Loader2, Network, Wallet as WalletIcon } from "lucide-react";
+import { Addr, Btn, Card, Empty, RiskBadge, Shell, Td, Th, TxLink, riskBg, riskText } from "@/components/cg";
+import { levelFor } from "@/lib/chain-data";
+import { fetchWallet } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/wallet/$address")({
@@ -22,23 +24,37 @@ const linkBtn = "inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs fon
 
 function WalletPage() {
   const { address } = Route.useParams();
-  const w = getWallet(address);
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["wallet", address],
+    queryFn: () => fetchWallet(address),
+  });
+  const w = data?.wallet;
 
-  if (!w) {
+  if (isLoading) {
     return (
       <Shell title="Wallet Investigation" subtitle={address}>
         <Card>
+          <Empty icon={Loader2} title="Loading wallet profile…" hint="Fetching GraphSAGE/CNN scores and Ethereum history." />
+        </Card>
+      </Shell>
+    );
+  }
+
+  if (isError || !w) {
+    return (
+      <Shell title="Wallet Investigation" subtitle={address} actions={<Btn variant="ghost" onClick={() => refetch()}>Retry</Btn>}>
+        <Card>
           <Empty
             icon={WalletIcon}
-            title="No data available for this wallet"
-            hint="This wallet isn't in the dataset yet. Connect a data source and run an analysis to load its profile."
+            title="Wallet data unavailable"
+            hint={isError && error instanceof Error ? error.message : "This wallet isn't in the dataset yet."}
           />
         </Card>
       </Shell>
     );
   }
 
-  const txs = walletTxs(w);
+  const txs = data?.transactions ?? [];
   const rec = w.score >= 55 ? "Investigation Recommended" : "Monitor";
   const signals = [["Behavioral", w.behavioral], ["Anomaly", w.anomaly], ["Graph", w.graph], ["Final Risk", w.score]] as const;
   return (

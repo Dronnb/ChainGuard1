@@ -1,10 +1,12 @@
-import { Link, useRouterState } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import {
-  Inbox, LayoutDashboard, Radio, BrainCircuit, ShieldAlert, Wallet as WalletIcon, Network, FolderSearch, Shield,
+  Inbox, LayoutDashboard, Radio, BrainCircuit, ShieldAlert, Wallet as WalletIcon, Network, FolderSearch, Shield, Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { levelFor, short, wallets, type RiskLevel } from "@/lib/chain-data";
+import { levelFor, short, type RiskLevel } from "@/lib/chain-data";
+import { fetchResults } from "@/lib/api";
 
 export function Empty({ icon: Icon = Inbox, title = "No data available", hint, className }: { icon?: React.ComponentType<{ className?: string }>; title?: string; hint?: string; className?: string }) {
   return (
@@ -25,7 +27,31 @@ const nav = [
 
 export function Shell({ title, subtitle, actions, children }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const top = wallets[0]?.address;
+  const navTo = useNavigate();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const { data: resultsData } = useQuery({
+    queryKey: ["sidebar-top-wallet"],
+    queryFn: () => fetchResults(),
+    staleTime: 30_000,
+  });
+  const top = resultsData?.wallets?.[0]?.address;
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (/^0x[a-fA-F0-9]{64}$/.test(q)) {
+      setSearchError(null);
+      navTo({ to: "/tx/$hash", params: { hash: q.toLowerCase() } });
+      return;
+    }
+    if (/^0x[a-fA-F0-9]{40}$/.test(q)) {
+      setSearchError(null);
+      navTo({ to: "/wallet/$address", params: { address: q.toLowerCase() } });
+      return;
+    }
+    setSearchError("Enter a valid 0x wallet address (42 chars) or tx hash (66 chars).");
+  };
   const extra = [
     { to: "/wallet/$address", label: "Wallet Investigation", icon: WalletIcon, prefix: "/wallet" },
     { to: "/graph/$address", label: "Network Graph", icon: Network, prefix: "/graph" },
@@ -63,8 +89,27 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
             <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
             {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
           </div>
-          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <form onSubmit={handleSearch} className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+              <input
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (searchError) setSearchError(null);
+                }}
+                placeholder="Search 0x wallet or tx hash…"
+                className="h-9 w-56 rounded-md border bg-input/40 pl-8 pr-3 font-mono text-xs outline-none focus:w-72 focus:ring-2 focus:ring-ring transition-all"
+              />
+            </form>
+            {actions}
+          </div>
         </header>
+        {searchError && (
+          <div className="mx-6 mt-4 rounded-md border border-risk-high/40 bg-risk-high/10 px-3 py-2 text-xs text-risk-high md:mx-8">
+            {searchError}
+          </div>
+        )}
         <div className="space-y-6 p-6 md:p-8">{children}</div>
       </main>
     </div>

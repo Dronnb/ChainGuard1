@@ -1,8 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { Activity, AlertTriangle, Bell, ChartColumn, FolderSearch, RefreshCw, Wallet } from "lucide-react";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Addr, Btn, Card, Empty, RiskBadge, Shell, Stat, Td, Th, TxLink } from "@/components/cg";
-import { recentHighRisk, riskDistribution } from "@/lib/chain-data";
+import { fetchOverview } from "@/lib/api";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -20,18 +21,38 @@ export const Route = createFileRoute("/")({
 
 function Overview() {
   const nav = useNavigate();
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["overview"],
+    queryFn: fetchOverview,
+    refetchInterval: 5000,
+  });
+
+  const transactions = data?.transactions ?? 0;
+  const wallets = data?.wallets ?? 0;
+  const highRiskAddresses = data?.highRiskAddresses ?? 0;
+  const riskDistribution = data?.riskDistribution ?? [];
+  const recentHighRisk = data?.recentHighRisk ?? [];
+
   return (
     <Shell
       title="Overview"
       subtitle="Ethereum risk posture across monitored activity"
       actions={<Btn onClick={() => nav({ to: "/live", search: { auto: true } })}><RefreshCw className="size-4" />Fetch Live Data</Btn>}
     >
+      {isError && (
+        <div className="flex items-center justify-between rounded-xl border border-risk-high/40 bg-risk-high/10 px-4 py-3 text-sm text-risk-high">
+          <span>Failed to load overview from backend: {error instanceof Error ? error.message : "Unknown error"}</span>
+          <Btn variant="ghost" onClick={() => refetch()}>Retry</Btn>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Stat label="Transactions" value="0" icon={Activity} />
-        <Stat label="Wallets" value="0" icon={Wallet} />
-        <Stat label="High-Risk Addresses" value="0" icon={AlertTriangle} tone="text-risk-high" />
-        <Stat label="Investigations" value="0" icon={FolderSearch} tone="text-primary" />
-        <Stat label="Alerts" value="0" icon={Bell} tone="text-risk-medium" />
+
+        <Stat label="Live Transactions" value={isLoading ? "…" : transactions.toLocaleString()} icon={Activity} />
+        <Stat label="Scored Wallets" value={isLoading ? "…" : wallets.toLocaleString()} icon={Wallet} />
+        <Stat label="High-Anomaly Wallets" value={isLoading ? "…" : highRiskAddresses.toLocaleString()} icon={AlertTriangle} tone="text-risk-high" />
+        <Stat label="Investigations" value="Not tracked" icon={FolderSearch} tone="text-primary" />
+        <Stat label="Alerts" value="Not tracked" icon={Bell} tone="text-risk-medium" />
+
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Risk Distribution" className="lg:col-span-1">

@@ -1,4 +1,5 @@
 
+import argparse
 import os
 import csv
 import json
@@ -167,10 +168,10 @@ def write_progress(progress):
     os.replace(temp_file, PROGRESS_FILE)
 
 
-def initialize_collection():
+def initialize_collection(block_count=BLOCK_COUNT):
 
     latest = w3.eth.block_number
-    first = max(0, latest - BLOCK_COUNT + 1)
+    first = max(0, latest - block_count + 1)
 
     # Refuse to overwrite an existing collection.
     if OUTPUT_FILE.exists() or PROGRESS_FILE.exists():
@@ -223,9 +224,9 @@ def initialize_collection():
 # MAIN COLLECTION
 # --------------------------------------------------
 
-def main():
+def main(block_count=BLOCK_COUNT):
 
-    progress = initialize_collection()
+    progress = initialize_collection(block_count)
 
     first = progress["first_block"]
     latest = progress["latest_block"]
@@ -335,4 +336,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Collect Ethereum transfer history from Alchemy.")
+    parser.add_argument("--blocks", type=int, default=BLOCK_COUNT, help="Number of recent blocks to collect (default: 100000)")
+    args = parser.parse_args()
+    main(block_count=max(1, args.blocks))

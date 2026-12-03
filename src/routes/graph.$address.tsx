@@ -1,7 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Network } from "lucide-react";
-import { Card, Empty, RiskBadge, Shell } from "@/components/cg";
-import { getWallet, short, wallets, type RiskLevel } from "@/lib/chain-data";
+import { useQuery } from "@tanstack/react-query";
+import { Loader2, Network } from "lucide-react";
+import { Btn, Card, Empty, RiskBadge, Shell } from "@/components/cg";
+import { short, type RiskLevel } from "@/lib/chain-data";
+import { fetchGraph } from "@/lib/api";
 
 export const Route = createFileRoute("/graph/$address")({
   head: () => ({
@@ -21,29 +23,45 @@ const fill: Record<RiskLevel, string> = { Low: "var(--risk-low)", Medium: "var(-
 
 function Graph() {
   const nav = useNavigate();
-  const center = getWallet(Route.useParams().address);
+  const { address } = Route.useParams();
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["graph", address],
+    queryFn: () => fetchGraph(address),
+  });
+  const center = data?.center;
 
-  if (!center) {
+  if (isLoading) {
     return (
-      <Shell title="Network Graph">
+      <Shell title="Network Graph" subtitle={address}>
+        <Card>
+          <Empty icon={Loader2} title="Loading counterparty network…" hint="Querying GraphSAGE edges and Ethereum transfers." />
+        </Card>
+      </Shell>
+    );
+  }
+
+  if (isError || !center) {
+    return (
+      <Shell title="Network Graph" subtitle={address} actions={<Btn variant="ghost" onClick={() => refetch()}>Retry</Btn>}>
         <Card>
           <Empty
             icon={Network}
-            title="No data available"
-            hint="The counterparty network will appear here once wallets have been loaded from a data source."
+            title="Graph data unavailable"
+            hint={isError && error instanceof Error ? error.message : "Could not load counterparty network."}
           />
         </Card>
       </Shell>
     );
   }
 
-  const others = wallets.filter((w) => w.address !== center.address).slice(0, 12);
+  const others = data?.nodes ?? [];
   const W = 800, H = 560, cx = W / 2, cy = H / 2;
-  const nodes = others.map((w, i) => {
-    const ang = (i / others.length) * Math.PI * 2;
+  const nodes = others.map((item, i) => {
+    const w = item.wallet;
+    const ang = (i / Math.max(1, others.length)) * Math.PI * 2;
     const rad = 170 + (i % 3) * 45;
-    const freq = 1 + ((w.txCount + center.txCount) % 9);
-    return { w, x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, r: 8 + Math.sqrt(w.txCount) / 2.2, freq };
+    const freq = Math.min(8, Math.max(1, item.frequency));
+    return { w, x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, r: Math.min(24, 8 + Math.sqrt(Math.max(1, w.txCount)) / 2.2), freq };
   });
   return (
     <Shell title="Network Graph" subtitle={`Centered on ${center.address}`}>

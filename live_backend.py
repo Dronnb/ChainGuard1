@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import logging
+import threading
 
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -113,7 +114,11 @@ class GraphSAGEAutoencoder(nn.Module):
 
 gnn_model = None
 gnn_scaler = None
+gnn_scaler_mean = None
+gnn_scaler_scale = None
 gnn_base_features = None
+stop_requested = threading.Event()
+MAX_NEIGHBORS = 64
 gnn_base_adjacency = None
 gnn_base_out_adjacency = None
 gnn_base_in_adjacency = None
@@ -140,7 +145,7 @@ def _load_sorted_scores(path, column):
 
 def load_live_graphsage():
     """Load trained GraphSAGE and its historical graph as the live graph baseline."""
-    global gnn_model, gnn_scaler, gnn_base_features
+    global gnn_model, gnn_scaler, gnn_scaler_mean, gnn_scaler_scale, gnn_base_features
     global gnn_base_adjacency, gnn_base_out_adjacency, gnn_base_in_adjacency
     global gnn_wallet_to_id, gnn_base_node_count, gnn_next_node_id
     global gnn_reference_scores
@@ -182,6 +187,8 @@ def load_live_graphsage():
     gnn_base_adjacency = adjacency
 
     gnn_scaler = joblib.load(GRAPHSAGE_SCALER_FILE)
+    gnn_scaler_mean = np.asarray(gnn_scaler.mean_, dtype=np.float32)
+    gnn_scaler_scale = np.where(np.asarray(gnn_scaler.scale_, dtype=np.float32) == 0, 1.0, np.asarray(gnn_scaler.scale_, dtype=np.float32))
     checkpoint = torch.load(GRAPHSAGE_MODEL_FILE, map_location=GNN_DEVICE, weights_only=False)
     gnn_model = GraphSAGEAutoencoder(input_dim=len(GNN_FEATURES)).to(GNN_DEVICE)
     gnn_model.load_state_dict(checkpoint["model_state_dict"])
@@ -238,8 +245,11 @@ def graph_feature_vector(idx):
             f"Wallet node {idx} has {values.size} features; "
             f"GraphSAGE requires {len(GNN_FEATURES)}"
         )
-    values_df = pd.DataFrame([values], columns=GNN_FEATURES)
-    scaled = gnn_scaler.transform(values_df).astype(np.float32).reshape(-1)
+    if gnn_scaler_mean is not None and gnn_scaler_scale is not None:
+        scaled = ((values - gnn_scaler_mean) / gnn_scaler_scale).astype(np.float32)
+    else:
+        values_df = pd.DataFrame([values], columns=GNN_FEATURES)
+        scaled = gnn_scaler.transform(values_df).astype(np.float32).reshape(-1)
     if scaled.size != len(GNN_FEATURES):
         raise ValueError(
             f"Scaled wallet node {idx} has {scaled.size} features; "
@@ -345,15 +355,15 @@ def live_graphsage_score(wallet):
     if target is None:
         return None
 
-    first_hop = graph_neighbors(target)
-    nodes_needed = {target} | first_hop
+    first_hop = sorted(graph_neighbors(target))[:MAX_NEIGHBORS]
+    nodes_needed = {target} | set(first_hop)
     feature_cache = {idx: graph_feature_vector(idx) for idx in nodes_needed}
     h1_cache = {}
 
     with torch.no_grad():
         for idx in nodes_needed:
-            nbrs = graph_neighbors(idx)
-            rows = [idx] + sorted(nbrs)
+            nbrs = sorted(graph_neighbors(idx))[:MAX_NEIGHBORS]
+            rows = [idx] + nbrs
             # Always fetch through the same validated 16-feature path.
             vectors = [
                 feature_cache[j] if j in feature_cache else graph_feature_vector(j)
@@ -635,6 +645,9 @@ def process_transaction(tx, receipt, block, timestamp):
 def score_live_wallets(wallets, block_number):
     """Score every wallet touched by this block using live GraphSAGE only."""
     for wallet in sorted(wallets):
+        if stop_requested.is_set():
+            logger.info("Stopping live GraphSAGE scoring as requested.")
+            return
         try:
             gnn_score = live_graphsage_score(wallet)
             gnn_percentile = empirical_percentile(gnn_score, gnn_reference_scores)
@@ -702,7 +715,9 @@ def process_block(block_number):
     affected_wallets = set()
 
     for tx in block.transactions:
-
+        if stop_requested.is_set():
+            logger.info("Stopping block %s processing as requested.", block_number)
+            return
         try:
 
             tx_hash = normalize_hash(tx["hash"])
@@ -763,8 +778,9 @@ def process_block(block_number):
 # ============================================================
 
 async def listen():
+    stop_requested.clear()
 
-    while True:
+    while not stop_requested.is_set():
 
         try:
 
@@ -806,7 +822,7 @@ async def listen():
                     "ChainGuard is monitoring Ethereum Mainnet."
                 )
 
-                while True:
+                while not stop_requested.is_set():
 
                     message = await websocket.recv()
 

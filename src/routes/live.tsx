@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BrainCircuit, Pause, Play, Radio, Square } from "lucide-react";
 import { Addr, Btn, Card, Empty, RiskBadge, Shell, Td, Th, TxLink } from "@/components/cg";
-import type { Tx } from "@/lib/chain-data";
+import { fetchLiveStatus, startLiveMonitoring, stopLiveMonitoring } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const TARGET = 500;
@@ -26,24 +26,54 @@ type State = "idle" | "running" | "paused" | "stopped";
 
 function Live() {
   const nav = useNavigate();
-  const [state] = useState<State>("idle");
-  const [txs] = useState<Tx[]>([]);
-  const [count] = useState(0);
+  const qc = useQueryClient();
 
-  const pct = Math.round((count / TARGET) * 100);
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ["live-status"],
+    queryFn: fetchLiveStatus,
+    refetchInterval: 2000,
+  });
+
+  const startMut = useMutation({
+    mutationFn: startLiveMonitoring,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["live-status"] }),
+  });
+
+  const stopMut = useMutation({
+    mutationFn: stopLiveMonitoring,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["live-status"] }),
+  });
+
+  const state = data?.state ?? "idle";
+  const txs = data?.transactions ?? [];
+  const count = data?.count ?? 0;
+  const target = data?.target ?? TARGET;
+  const actionError =
+    (startMut.error instanceof Error && startMut.error.message) ||
+    (stopMut.error instanceof Error && stopMut.error.message) ||
+    (isError && error instanceof Error ? error.message : null) ||
+    data?.error ||
+    null;
+
+  const pct = Math.min(100, Math.round((count / target) * 100));
   return (
     <Shell
       title="Live Monitoring"
       subtitle="Streaming transactions from Ethereum mainnet"
       actions={
         <>
-          <Btn variant="ghost" disabled title="Connect a data source to start streaming"><Play className="size-4" />Start</Btn>
+          <Btn variant="ghost" onClick={() => startMut.mutate()} disabled={state === "running" || startMut.isPending}><Play className="size-4" />{startMut.isPending ? "Starting…" : "Start"}</Btn>
           <Btn variant="warn" disabled><Pause className="size-4" />Pause</Btn>
-          <Btn variant="danger" disabled><Square className="size-4" />Stop</Btn>
+          <Btn variant="danger" onClick={() => stopMut.mutate()} disabled={state !== "running" || stopMut.isPending}><Square className="size-4" />{stopMut.isPending ? "Stopping…" : "Stop"}</Btn>
           <Btn onClick={() => nav({ to: "/analysis" })} disabled={count === 0 || state === "running"}><BrainCircuit className="size-4" />Analyze</Btn>
         </>
       }
     >
+      {actionError && (
+        <div className="rounded-xl border border-risk-high/40 bg-risk-high/10 px-4 py-3 text-sm text-risk-high">
+          {actionError}
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-xl border bg-card p-4">
           <div className="text-xs text-muted-foreground">Network</div>
@@ -58,7 +88,7 @@ function Live() {
         </div>
         <div className="rounded-xl border bg-card p-4">
           <div className="text-xs text-muted-foreground">Transactions captured</div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums">{count.toLocaleString()} <span className="text-sm text-muted-foreground">/ {TARGET}</span></div>
+          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums">{isLoading ? "…" : count.toLocaleString()} <span className="text-sm text-muted-foreground">/ {target}</span></div>
         </div>
         <div className="rounded-xl border bg-card p-4">
           <div className="flex justify-between text-xs text-muted-foreground"><span>Batch progress</span><span className="font-mono">{pct}%</span></div>

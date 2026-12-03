@@ -1,0 +1,263 @@
+import asyncio
+import logging
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+logger = logging.getLogger("ChainGuardAPI")
+
+live_backend = None
+backend_import_error: str | None = None
+try:
+    import live_backend as _lb  # type: ignore
+
+    live_backend = _lb
+except Exception as exc:
+    backend_import_error = str(exc)
+    logger.warning("live_backend unavailable at startup: %s", exc)
+
+app = FastAPI(title="ChainGuard API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+GNN_SCORE_FILE = DATA_DIR / "alchemy_gnn_wallet_scores.csv"
+
+_live_task: asyncio.Task | None = None
+_live_state: str = "idle"
+_live_error: str | None = None
+
+
+def _score_from_record(rec: dict[str, Any]) -> int:
+    pct = rec.get("gnn_anomaly_percentile")
+    if pct is not None and pd.notna(pct):
+        return max(0, min(100, round(float(pct) * 100)))
+    raw = rec.get("gnn_anomaly_score")
+    if raw is not None and pd.notna(raw):
+        return max(0, min(100, round(float(raw) * 100)))
+    return 0
+
+
+def _level_for(score: int) -> str:
+    if score >= 75:
+        return "High"
+    if score >= 55:
+        return "Elevated"
+    if score >= 35:
+        return "Medium"
+    return "Low"
+
+
+def _load_wallet_records() -> list[dict[str, Any]]:
+    records: dict[str, dict[str, Any]] = {}
+
+    if GNN_SCORE_FILE.exists():
+        try:
+            df = pd.read_csv(GNN_SCORE_FILE)
+            for row in df.to_dict(orient="records"):
+                addr = str(row.get("wallet_address", "")).strip().lower()
+                if addr:
+                    records[addr] = row
+        except Exception:
+            logger.exception("Failed to read %s", GNN_SCORE_FILE)
+
+    if live_backend is not None:
+        for addr, row in live_backend.wallet_scores.items():
+            records[addr.lower()] = row
+
+    return list(records.values())
+
+
+def _format_tx(tx: dict[str, Any], wallet_score_map: dict[str, int]) -> dict[str, Any]:
+    sender = (tx.get("from_address") or "").lower()
+    receiver = (tx.get("to_address") or "").lower()
+    risk = max(wallet_score_map.get(sender, 0), wallet_score_map.get(receiver, 0))
+    return {
+        "hash": tx.get("tx_hash", ""),
+        "from": sender,
+        "to": receiver or "Contract Creation",
+        "value": round(float(tx.get("value_eth", 0.0)), 6),
+        "gas": int(tx.get("gas_used", 0)),
+        "gasPrice": 0,
+        "status": "Success" if tx.get("status", 1) == 1 else "Failed",
+        "risk": risk,
+        "timestamp": tx.get("datetime_utc", ""),
+        "block": int(tx.get("block_number", 0)),
+        "indicators": [],
+    }
+
+
+@app.get("/api/health")
+def health():
+    return {
+        "status": "ok",
+        "liveBackendReady": live_backend is not None,
+        "liveBackendError": backend_import_error,
+    }
+
+
+@app.get("/api/overview")
+def get_overview():
+    wallet_records = _load_wallet_records()
+    txs = list(live_backend.live_transactions) if live_backend is not None else []
+
+    counts = {"Low": 0, "Medium": 0, "Elevated": 0, "High": 0}
+    high_risk_count = 0
+
+    for rec in wallet_records:
+        score = _score_from_record(rec)
+        level = _level_for(score)
+        counts[level] += 1
+        if score >= 75:
+            high_risk_count += 1
+
+    risk_distribution = [
+        {"level": "Low", "count": counts["Low"], "fill": "var(--risk-low)"},
+        {"level": "Medium", "count": counts["Medium"], "fill": "var(--risk-medium)"},
+        {"level": "Elevated", "count": counts["Elevated"], "fill": "var(--risk-elevated)"},
+        {"level": "High", "count": counts["High"], "fill": "var(--risk-high)"},
+    ]
+    has_wallets = len(wallet_records) > 0
+
+    wallet_score_map = {
+        str(r.get("wallet_address", "")).lower(): _score_from_record(r)
+        for r in wallet_records
+    }
+
+    recent_high_risk = []
+    for tx in reversed(txs):
+        formatted = _format_tx(tx, wallet_score_map)
+        if formatted["risk"] >= 55:
+            recent_high_risk.append(formatted)
+            if len(recent_high_risk) >= 10:
+                break
+
+    return {
+        "transactions": len(txs),
+        "wallets": len(wallet_records),
+        "highRiskAddresses": high_risk_count,
+        "riskDistribution": risk_distribution if has_wallets else [],
+        "recentHighRisk": recent_high_risk,
+    }
+
+
+@app.get("/api/live/status")
+def live_status():
+    global _live_state, _live_error
+    if _live_task is not None and _live_task.done() and _live_state == "running":
+        exc = _live_task.exception() if not _live_task.cancelled() else None
+        _live_state = "stopped"
+        if exc is not None:
+            _live_error = str(exc)
+
+    wallet_records = _load_wallet_records()
+    wallet_score_map = {
+        str(r.get("wallet_address", "")).lower(): _score_from_record(r)
+        for r in wallet_records
+    }
+    raw_txs = list(live_backend.live_transactions) if live_backend is not None else []
+    txs = [_format_tx(tx, wallet_score_map) for tx in reversed(raw_txs)]
+    target = live_backend.MAX_TRANSACTIONS if live_backend is not None else 500
+
+    return {
+        "state": _live_state,
+        "count": len(raw_txs),
+        "target": target,
+        "error": _live_error,
+        "transactions": txs,
+    }
+
+
+@app.post("/api/live/start")
+async def live_start():
+    global _live_task, _live_state, _live_error
+
+    if live_backend is None:
+        raise HTTPException(
+            status_code=400,
+            detail=backend_import_error or "live_backend is not available",
+        )
+
+    if _live_task is not None and not _live_task.done():
+        _live_state = "running"
+        return {"state": _live_state}
+
+    try:
+        if not await asyncio.to_thread(live_backend.w3.is_connected):
+            raise ConnectionError("Could not connect to Ethereum through Alchemy HTTP.")
+        if live_backend.gnn_model is None:
+            await asyncio.to_thread(live_backend.load_live_graphsage)
+    except Exception as exc:
+        _live_error = str(exc)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    _live_error = None
+    _live_state = "running"
+    _live_task = asyncio.create_task(live_backend.listen())
+    return {"state": _live_state}
+
+
+@app.post("/api/live/stop")
+async def live_stop():
+    global _live_task, _live_state
+
+    if _live_task is not None and not _live_task.done():
+        _live_task.cancel()
+        try:
+            await _live_task
+        except asyncio.CancelledError:
+            pass
+    _live_task = None
+    _live_state = "stopped"
+    return {"state": _live_state}
+
+
+@app.get("/api/results")
+def get_results():
+    wallet_records = _load_wallet_records()
+    wallets = []
+    for rec in wallet_records:
+        addr = str(rec.get("wallet_address", "")).strip().lower()
+        if not addr:
+            continue
+        score = _score_from_record(rec)
+        level = _level_for(score)
+        label = rec.get("gnn_anomaly_label") or level
+        raw_score = rec.get("gnn_anomaly_score")
+        pct = rec.get("gnn_anomaly_percentile")
+
+        reasons = [str(label)]
+        if pct is not None and pd.notna(pct):
+            reasons.append(f"GraphSAGE percentile {float(pct) * 100:.1f}%")
+        elif raw_score is not None and pd.notna(raw_score):
+            reasons.append(f"GraphSAGE anomaly score {float(raw_score):.4f}")
+
+        wallets.append(
+            {
+                "address": addr,
+                "score": score,
+                "level": level,
+                "reasons": reasons,
+                "txCount": 0,
+                "sent": 0,
+                "received": 0,
+                "counterparties": 0,
+                "failed": 0,
+                "contracts": 0,
+                "behavioral": 0,
+                "anomaly": score,
+                "graph": score,
+            }
+        )
+
+    wallets.sort(key=lambda w: w["score"], reverse=True)
+    return {"wallets": wallets}
