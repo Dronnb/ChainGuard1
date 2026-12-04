@@ -294,17 +294,90 @@ def health():
     }
 
 
+def _compute_live_wallet_stats(txs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    stats: dict[str, dict[str, Any]] = {}
+
+    def _entry(a: str) -> dict[str, Any]:
+        cur = stats.get(a)
+        if cur is None:
+            cur = {
+                "txCount": 0,
+                "sent": 0.0,
+                "received": 0.0,
+                "peers": set(),
+                "failed": 0,
+                "contracts": 0,
+            }
+            stats[a] = cur
+        return cur
+
+    for tx in txs:
+        sender = (tx.get("from_address") or "").lower()
+        receiver = (tx.get("to_address") or "").lower()
+        val = float(tx.get("value_eth", 0.0) or 0.0)
+        failed = 1 if tx.get("status", 1) != 1 else 0
+        token_transfers = tx.get("token_transfers") or []
+        is_contract = bool(tx.get("contract_created")) or len(token_transfers) > 0
+
+        if sender:
+            s = _entry(sender)
+            s["txCount"] += 1
+            s["sent"] += val
+            s["failed"] += failed
+            if is_contract:
+                s["contracts"] += 1
+            if receiver and receiver != sender:
+                s["peers"].add(receiver)
+
+        if receiver:
+            r = _entry(receiver)
+            r["txCount"] += 1
+            r["received"] += val
+            r["failed"] += failed
+            if sender and sender != receiver:
+                r["peers"].add(sender)
+
+        for w in tx.get("affected_wallets") or []:
+            wl = str(w).lower()
+            if wl and wl not in (sender, receiver):
+                _entry(wl)
+
+        for tr in token_transfers:
+            tsrc = (tr.get("from_address") or "").lower()
+            tdst = (tr.get("to_address") or "").lower()
+            if tsrc:
+                e = _entry(tsrc)
+                e["contracts"] += 1
+                if tdst and tdst != tsrc:
+                    e["peers"].add(tdst)
+            if tdst:
+                e = _entry(tdst)
+                e["contracts"] += 1
+                if tsrc and tsrc != tdst:
+                    e["peers"].add(tsrc)
+
+    return stats
+
+
+def _live_record_for(addr: str, hist_map: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    if live_backend is not None and addr in live_backend.wallet_scores:
+        return live_backend.wallet_scores[addr]
+    return hist_map.get(addr)
+
+
 @app.get("/api/overview")
 def get_overview():
-    wallet_map = _merged_wallet_map()
     txs = list(live_backend.live_transactions) if live_backend is not None else []
+    live_stats = _compute_live_wallet_stats(txs)
+    hist_map = _load_historical_gnn() if live_stats else {}
 
     counts = {"Low": 0, "Medium": 0, "Elevated": 0, "High": 0}
     high_risk_count = 0
     wallet_score_map: dict[str, int] = {}
 
-    for addr, rec in wallet_map.items():
-        score = _score_from_record(rec)
+    for addr in live_stats:
+        rec = _live_record_for(addr, hist_map)
+        score = _score_from_record(rec) if rec else 0
         wallet_score_map[addr] = score
         level = _level_for(score)
         counts[level] += 1
@@ -317,22 +390,21 @@ def get_overview():
         {"level": "Elevated", "count": counts["Elevated"], "fill": "var(--risk-elevated)"},
         {"level": "High", "count": counts["High"], "fill": "var(--risk-high)"},
     ]
-    has_wallets = len(wallet_map) > 0
+    has_wallets = len(live_stats) > 0
 
-    recent_high_risk = []
-    for tx in reversed(txs):
-        formatted = _format_tx(tx, wallet_score_map)
-        if formatted["risk"] >= 55:
-            recent_high_risk.append(formatted)
-            if len(recent_high_risk) >= 10:
-                break
+    recent_high_risk = [
+        _format_tx(tx, wallet_score_map)
+        for tx in reversed(txs)
+    ]
+    recent_high_risk = [t for t in recent_high_risk if t["risk"] >= 55]
+    recent_high_risk.sort(key=lambda t: (t["risk"], t["block"]), reverse=True)
 
     return {
         "transactions": len(txs),
-        "wallets": len(wallet_map),
+        "wallets": len(live_stats),
         "highRiskAddresses": high_risk_count,
         "riskDistribution": risk_distribution if has_wallets else [],
-        "recentHighRisk": recent_high_risk,
+        "recentHighRisk": recent_high_risk[:10],
     }
 
 
@@ -408,41 +480,37 @@ async def live_stop():
     return {"state": _live_state}
 
 
+@app.on_event("shutdown")
+async def _shutdown_live_monitoring():
+    await live_stop()
+
+
 @app.get("/api/results")
 def get_results(limit: int = Query(200, ge=10, le=1000), q: str = Query("")):
-    wallet_map = _merged_wallet_map()
+    txs = list(live_backend.live_transactions) if live_backend is not None else []
+    live_stats = _compute_live_wallet_stats(txs)
+    if not live_stats:
+        return {"wallets": [], "total": 0}
+
+    hist_map = _load_historical_gnn()
     cnn_scores = _load_cnn_scores()
     query = q.strip().lower()
 
-    if query:
-        matched = [
-            _format_wallet(addr, rec, cnn_scores)
-            for addr, rec in wallet_map.items()
-            if query in addr
-        ]
-        matched.sort(key=lambda w: w["score"], reverse=True)
-        return {"wallets": matched[:limit], "total": len(wallet_map)}
+    results: list[dict[str, Any]] = []
+    for addr, st in live_stats.items():
+        if query and query not in addr:
+            continue
+        w = _format_wallet(addr, _live_record_for(addr, hist_map), cnn_scores)
+        w["txCount"] = st["txCount"]
+        w["sent"] = round(st["sent"], 6)
+        w["received"] = round(st["received"], 6)
+        w["counterparties"] = len(st["peers"])
+        w["failed"] = st["failed"]
+        w["contracts"] = st["contracts"]
+        results.append(w)
 
-    high_risk: list[dict[str, Any]] = []
-    lower_risk: list[dict[str, Any]] = []
-    half = max(10, limit // 2)
-
-    for addr, rec in wallet_map.items():
-        score = _score_from_record(rec)
-        is_live = 1 if rec.get("_is_live") else 0
-        if score >= 55:
-            high_risk.append((is_live, score, addr, rec))
-        else:
-            lower_risk.append((is_live, score, addr, rec))
-
-    high_risk.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    lower_risk.sort(key=lambda x: (x[0], x[1]), reverse=True)
-
-    selected = [_format_wallet(a, r, cnn_scores) for _, _, a, r in high_risk[:half]] + [
-        _format_wallet(a, r, cnn_scores) for _, _, a, r in lower_risk[:half]
-    ]
-    selected.sort(key=lambda w: w["score"], reverse=True)
-    return {"wallets": selected, "total": len(wallet_map)}
+    results.sort(key=lambda w: (w["score"], w["txCount"]), reverse=True)
+    return {"wallets": results[:limit], "total": len(live_stats)}
 
 
 def _fetch_tx_from_alchemy(tx_hash: str) -> dict[str, Any] | None:
@@ -572,6 +640,8 @@ async def get_wallet_detail(address: str):
     if not ADDRESS_RE.match(addr):
         raise HTTPException(status_code=400, detail="Invalid Ethereum wallet address format.")
 
+    raw_live = list(live_backend.live_transactions) if live_backend is not None else []
+    live_stats = _compute_live_wallet_stats(raw_live)
     wallet_map = _merged_wallet_map()
     cnn_scores = _load_cnn_scores()
     wallet_score_map = {a: _score_from_record(rec) for a, rec in wallet_map.items()}
@@ -580,25 +650,33 @@ async def get_wallet_detail(address: str):
     formatted_wallet = _format_wallet(addr, rec, cnn_scores)
 
     txs: list[dict[str, Any]] = []
-    if live_backend is not None:
-        for tx in reversed(live_backend.live_transactions):
-            if (tx.get("from_address") or "").lower() == addr or (tx.get("to_address") or "").lower() == addr:
-                txs.append(_format_tx(tx, wallet_score_map))
+    for tx in reversed(raw_live):
+        if (tx.get("from_address") or "").lower() == addr or (tx.get("to_address") or "").lower() == addr:
+            txs.append(_format_tx(tx, wallet_score_map))
 
-    if len(txs) < 10:
-        alchemy_txs = await asyncio.to_thread(_fetch_wallet_transfers_from_alchemy, addr, 15)
-        seen_hashes = {t["hash"] for t in txs}
-        for atx in alchemy_txs:
-            if atx["tx_hash"] not in seen_hashes:
-                txs.append(_format_tx(atx, wallet_score_map))
-                seen_hashes.add(atx["tx_hash"])
+    if addr in live_stats:
+        st = live_stats[addr]
+        formatted_wallet["txCount"] = st["txCount"]
+        formatted_wallet["sent"] = round(st["sent"], 6)
+        formatted_wallet["received"] = round(st["received"], 6)
+        formatted_wallet["counterparties"] = len(st["peers"])
+        formatted_wallet["failed"] = st["failed"]
+        formatted_wallet["contracts"] = st["contracts"]
+    else:
+        if len(txs) < 10:
+            alchemy_txs = await asyncio.to_thread(_fetch_wallet_transfers_from_alchemy, addr, 15)
+            seen_hashes = {t["hash"] for t in txs}
+            for atx in alchemy_txs:
+                if atx["tx_hash"] not in seen_hashes:
+                    txs.append(_format_tx(atx, wallet_score_map))
+                    seen_hashes.add(atx["tx_hash"])
 
-    if formatted_wallet["txCount"] == 0 and len(txs) > 0:
-        formatted_wallet["txCount"] = len(txs)
-        formatted_wallet["sent"] = round(sum(t["value"] for t in txs if t["from"] == addr), 6)
-        formatted_wallet["received"] = round(sum(t["value"] for t in txs if t["to"] == addr), 6)
-        peers = {t["to"] if t["from"] == addr else t["from"] for t in txs} - {addr, "", "Contract Creation"}
-        formatted_wallet["counterparties"] = len(peers)
+        if formatted_wallet["txCount"] == 0 and len(txs) > 0:
+            formatted_wallet["txCount"] = len(txs)
+            formatted_wallet["sent"] = round(sum(t["value"] for t in txs if t["from"] == addr), 6)
+            formatted_wallet["received"] = round(sum(t["value"] for t in txs if t["to"] == addr), 6)
+            peers = {t["to"] if t["from"] == addr else t["from"] for t in txs} - {addr, "", "Contract Creation"}
+            formatted_wallet["counterparties"] = len(peers)
 
     return {"wallet": formatted_wallet, "transactions": txs}
 
@@ -609,33 +687,37 @@ async def get_wallet_graph(address: str, limit: int = Query(16, ge=1, le=50)):
     if not ADDRESS_RE.match(addr):
         raise HTTPException(status_code=400, detail="Invalid Ethereum wallet address format.")
 
+    raw_live = list(live_backend.live_transactions) if live_backend is not None else []
+    live_stats = _compute_live_wallet_stats(raw_live)
     wallet_map = _merged_wallet_map()
     cnn_scores = _load_cnn_scores()
-    adj = _load_graph_adjacency()
 
     center = _format_wallet(addr, wallet_map.get(addr), cnn_scores)
+    if addr in live_stats:
+        center["txCount"] = live_stats[addr]["txCount"]
 
     peer_stats: dict[str, dict[str, Any]] = {}
-    for edge in adj.get(addr, []):
-        peer = edge["peer"]
-        if peer == addr:
-            continue
-        cur = peer_stats.setdefault(peer, {"txCount": 0, "ethValue": 0.0})
-        cur["txCount"] += edge["txCount"]
-        cur["ethValue"] += edge["ethValue"]
+    for tx in raw_live:
+        src = (tx.get("from_address") or "").lower()
+        dst = (tx.get("to_address") or "").lower()
+        if src == addr and dst and dst != addr:
+            cur = peer_stats.setdefault(dst, {"txCount": 0, "ethValue": 0.0})
+            cur["txCount"] += 1
+            cur["ethValue"] += float(tx.get("value_eth", 0.0) or 0.0)
+        elif dst == addr and src and src != addr:
+            cur = peer_stats.setdefault(src, {"txCount": 0, "ethValue": 0.0})
+            cur["txCount"] += 1
+            cur["ethValue"] += float(tx.get("value_eth", 0.0) or 0.0)
 
-    if live_backend is not None:
-        for tx in live_backend.live_transactions:
-            src = (tx.get("from_address") or "").lower()
-            dst = (tx.get("to_address") or "").lower()
-            if src == addr and dst and dst != addr:
-                cur = peer_stats.setdefault(dst, {"txCount": 0, "ethValue": 0.0})
-                cur["txCount"] += 1
-                cur["ethValue"] += float(tx.get("value_eth", 0.0) or 0.0)
-            elif dst == addr and src and src != addr:
-                cur = peer_stats.setdefault(src, {"txCount": 0, "ethValue": 0.0})
-                cur["txCount"] += 1
-                cur["ethValue"] += float(tx.get("value_eth", 0.0) or 0.0)
+    if not peer_stats:
+        adj = _load_graph_adjacency()
+        for edge in adj.get(addr, []):
+            peer = edge["peer"]
+            if peer == addr:
+                continue
+            cur = peer_stats.setdefault(peer, {"txCount": 0, "ethValue": 0.0})
+            cur["txCount"] += edge["txCount"]
+            cur["ethValue"] += edge["ethValue"]
 
     if not peer_stats:
         alchemy_txs = await asyncio.to_thread(_fetch_wallet_transfers_from_alchemy, addr, 15)

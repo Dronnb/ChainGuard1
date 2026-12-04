@@ -36,7 +36,7 @@ function Overview() {
   return (
     <Shell
       title="Overview"
-      subtitle="Ethereum risk posture across monitored activity"
+      subtitle="Live Ethereum anomaly posture across monitored activity (unsupervised scores, not confirmed fraud)"
       actions={<Btn onClick={() => nav({ to: "/live", search: { auto: true } })}><RefreshCw className="size-4" />Fetch Live Data</Btn>}
     >
       {isError && (

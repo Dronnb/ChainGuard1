@@ -677,11 +677,16 @@ def score_live_wallets(wallets, block_number):
 # ============================================================
 
 def process_block(block_number):
+    if stop_requested.is_set():
+        return
 
     block = w3.eth.get_block(
         block_number,
         full_transactions=True
     )
+
+    if stop_requested.is_set():
+        return
 
     timestamp = block.timestamp
 
